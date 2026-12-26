@@ -99,8 +99,20 @@ function restoreRoute(state) {
 
 function esc(s) { return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
 function setMath(el, str) { el.textContent = str; }
+function makeDataTable(data) {
+  if (!data?.headers?.length || !Array.isArray(data.rows)) return null;
+  const wrap=document.createElement('div'); wrap.className='question-table-wrap';
+  const tbl=document.createElement('table'); tbl.className='question-table';
+  const head=document.createElement('thead'); const tr=document.createElement('tr');
+  for (const val of data.headers) { const th=document.createElement('th'); th.textContent=val;tr.append(th); }
+  head.append(tr);tbl.append(head);
+  const body=document.createElement('tbody');
+  for (const values of data.rows) {const row=document.createElement('tr'); for (const val of values) {const td=document.createElement('td');td.textContent=val||'—';row.append(td);}body.append(row);}
+  tbl.append(body);wrap.append(tbl);return wrap;
+}
+
 function math() { if (window.MathJax?.typesetPromise) MathJax.typesetPromise([root]).catch(console.warn); }
-function read(id) { try { return JSON.parse(localStorage.getItem(ATTEMPT_KEY + id) || 'null'); } catch { return null; } }
+function read(id) { try { const a=JSON.parse(localStorage.getItem(ATTEMPT_KEY + id) || 'null'); return a?.order?.every(qid=>Q_BY_ID.has(qid))?a:null; } catch { return null; } }
 function store() { if (attempt) { try { localStorage.setItem(ATTEMPT_KEY + attempt.exam, JSON.stringify(attempt)); } catch (e) { console.warn(e); } } }
 function shuffle(seed,n) { let x=seed>>>0; function rand(){x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296;} const a=Array.from({length:n},(_,i)=>i); for(let i=n-1;i>0;i--){let j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
 function hash(s) { let h=2166136261; for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);} return h>>>0; }
@@ -152,7 +164,7 @@ function home() {
   function drawCards(query='') {
     const shown=papers.filter(e=>(e.name+' '+e.tag).toLowerCase().includes(query.trim().toLowerCase()));
     $('#resultCount').textContent=shown.length+' exams';
-    $('#examList').innerHTML=shown.map(ex=>{const qs=examQ(ex.id),n=qs.length,verified=qs.filter(q=>Number.isInteger(q.answer)).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${esc(ex.symbol||'•')}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(/ · (All Questions|Differential|Several)$/, ''))}</h3><p class="exam-desc">${n ? `${verified} checked answer${verified===1?'':'s'} · ${n-verified} practice-only question${n-verified===1?'':'s'}`:'No reliable text could be extracted from this paper.'}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> digital questions</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${esc(ex.id)}" ${n?'':'disabled'}>${saved?.submitted?'View results →':isActive(saved)?'Resume →':'Start exam →'}</button></div></article>`}).join('')||'<p class="empty-state">No matching exams.</p>';
+    $('#examList').innerHTML=shown.map(ex=>{const qs=examQ(ex.id),n=qs.length,verified=qs.filter(q=>Number.isInteger(q.answer)).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${esc(ex.symbol||'•')}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(/ · (All Questions|Differential|Several)$/, ''))}</h3><p class="exam-desc">${ex.needsTranscription?'Requires careful digital transcription before it can be used.':n ? `${verified} checked answer${verified===1?'':'s'} · ${n-verified} practice-only question${n-verified===1?'':'s'}`:'No reliable text could be extracted from this paper.'}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> digital questions</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${esc(ex.id)}" ${n?'':'disabled'}>${ex.needsTranscription?'Needs transcription':saved?.submitted?'View results →':isActive(saved)?'Resume →':'Start exam →'}</button></div></article>`}).join('')||'<p class="empty-state">No matching exams.</p>';
     attach('[data-start]',e=>{const id=e.currentTarget.dataset.start,saved=read(id);if(saved?.submitted){attempt=saved;currentExam=id;renderResult();saveRoute();}else if(isActive(saved))resume(id,saved);else openTimerSettings(id,'new');});
   }
   drawCards();$('#searchExams').oninput=e=>drawCards(e.target.value);
@@ -258,6 +270,7 @@ function buildQuestion(q,i) {
   card.innerHTML=`<div class="q-meta"><div class="question-index">QUESTION ${String(i+1).padStart(2,'0')} / ${attempt.order.length}</div><div class="q-meta-right"><span class="topic-label">${esc(q.group||'Practice')}</span><button class="btn outline copy-button" type="button">⧉ Copy question</button></div></div><div class="question-text"></div>${q.figureSvg?'<div class="figure-digital"></div>':''}${q.requiresFigure&&!q.figureSvg?'<div class="figure-warning">This question refers to a diagram that could not be reconstructed reliably. It is not automatically graded.</div>':''}<div class="option-set"></div><div class="q-bottom"><button class="btn outline clear-button" type="button">Clear answer</button><span class="tip mini-tip">${graded?'Checked answer key':hasOptions?'Practice only · key requires verification':'Write your answer · manual review'}</span></div>`;
   setMath(card.querySelector('.question-text'),q.question);
   if(q.figureSvg) card.querySelector('.figure-digital').innerHTML=q.figureSvg;
+  if(q.dataTable){const tbl=makeDataTable(q.dataTable);if(tbl)card.querySelector('.option-set').before(tbl);}
   const choices=card.querySelector('.option-set');
   if(hasOptions){
     perm.forEach((originalIndex,screenIndex)=>{
@@ -289,7 +302,7 @@ async function writeClipboard(value) {
 }
 function questionCopyText(q,i) {
   const perm=attempt.perms[q.id]||q.choices?.map((_,i)=>i)||[];
-  return `Question ${i+1} — ${q.group}\n${q.question}\n\n${perm.map((originalIndex,screenIndex)=>`${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[screenIndex]}. ${q.choices[originalIndex]}`).join('\n')}`;
+  return `Question ${i+1} — ${q.group}\n${q.question}\n\n${q.dataTable? [q.dataTable.headers.join(' | '),...q.dataTable.rows.map(r=>r.join(' | '))].join('\n'):''}\n${perm.map((originalIndex,screenIndex)=>`${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[screenIndex]}. ${q.choices[originalIndex]}`).join('\n')}`;
 }
 async function copyQuestion(q,i,button) {
   const ok=await writeClipboard(questionCopyText(q,i));
@@ -358,6 +371,7 @@ function renderResult() {
     const copy=document.createElement('button');copy.className='btn outline copy-button review-copy';copy.textContent='⧉ Copy question';copy.onclick=()=>copyQuestion(q,i,copy);
     const options=document.createElement('div');options.className='review-choices';const perm=attempt.perms[q.id]||q.choices?.map((_,i)=>i)||[];
     if(q.figureSvg){const fig=document.createElement('div');fig.className='figure-digital';fig.innerHTML=q.figureSvg;options.append(fig);}
+    if(q.dataTable){const tbl=makeDataTable(q.dataTable);if(tbl)options.append(tbl);}
     if(q.choices?.length>=2){perm.forEach((index,oi)=>{const d=document.createElement('div');d.className='review-choice'+(isGraded&&index===q.answer?' right':'')+(isGraded&&index===ans&&ans!==q.answer?' wrong':'');const l=document.createElement('b');l.textContent='ABCDEFGHIJKLMNOPQRSTUVWXYZ'[oi]+'.';const t=document.createElement('span');setMath(t,q.choices[index]);const mark=document.createElement('span');mark.style.marginLeft='auto';mark.textContent=isGraded&&index===q.answer?'✓':isGraded&&index===ans?'✕':index===ans?'●':'';d.append(l,t,mark);options.append(d);});}
     else {const own=document.createElement('p');own.className='written-review';own.textContent='Your answer: '+(ans||'Not answered');options.append(own);}
     const why=document.createElement('div');why.className='review-explanation';const label=document.createElement('b');label.textContent=isGraded?'EXPLANATION  ':'REVIEW STATUS  ';const desc=document.createElement('span');setMath(desc,isGraded?(q.explanation||'Answer independently checked.'):q.reviewNote||'No verified answer key is available for this digital question. It is excluded from the automatic score.');why.append(label,desc);

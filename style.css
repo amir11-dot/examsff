@@ -191,3 +191,9 @@
 .question-text,.review-q{white-space:pre-wrap;overflow-wrap:anywhere}.status.manual{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 25%,var(--line));background:color-mix(in srgb,var(--warn) 9%,transparent)}.empty-state{padding:30px;color:var(--muted)}
 @media(max-width:950px){.course-picker{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.course-picker{grid-template-columns:1fr}.course-tile{padding:13px}.course-tile.selected{padding:12px}.search-row{flex-wrap:wrap}.search-row input{flex-basis:100%}}
+
+.question-table-wrap{max-width:100%;overflow-x:auto;margin:15px 0 20px;border:1px solid var(--line);border-radius:12px}
+.question-table{border-collapse:collapse;width:100%;min-width:500px;background:var(--surface);font-size:13px;line-height:1.45}
+.question-table th,.question-table td{padding:12px 14px;border:1px solid var(--line);text-align:center;white-space:nowrap}
+.question-table th{font-weight:750;background:var(--surface2);color:var(--text)}
+.question-table td:first-child{text-align:left;font-weight:750;color:var(--text)}
