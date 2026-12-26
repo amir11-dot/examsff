@@ -1,7 +1,9 @@
 (() => {
 'use strict';
 
-const Q = window.EXAM_QUESTIONS || [];
+const Q = [...(window.EXAM_QUESTIONS || []), ...(window.COURSE_QUESTIONS || [])];
+const Q_BY_ID = new Map(Q.map(q => [q.id,q]));
+const COURSES=[{id:"Math 3",icon:"∂",color:"lime"},{id:"Circuits 1",icon:"◉",color:"purple"},{id:"Electrical Materials",icon:"◇",color:"lime"},{id:"Electronics",icon:"⌁",color:"purple"},{id:"Thermo & Fluids",icon:"♨",color:"lime"},{id:"Energy Issues",icon:"⚡",color:"purple"}];
 
 const $ = s => document.querySelector(s);
 const root = $('#screen');
@@ -28,8 +30,8 @@ const EXAMS = BASE_EXAMS.flatMap(paper => PARTS.filter(part =>
 ).map(part => ({...paper,
   id:part.id==='F' ? paper.id : paper.id+'-'+part.id,
   paperId:paper.id,partId:part.id,part:part.part,
-  name:paper.name+' · '+(part.id==='F'?'All Questions':part.short),desc:paper.desc
-})));
+  name:paper.name+' · '+(part.id==='F'?'All Questions':part.short),desc:paper.desc,course:"Math 3"
+}))).concat(window.COURSE_EXAMS || []);
 const DEFAULT_DURATION = 3 * 60 * 60 * 1000;
 const ATTEMPT_KEY = 'normalone_exam_v2_'; // Preserve earlier attempts.
 const TIMER_KEY = 'normalone_timer_pref_';
@@ -43,12 +45,13 @@ let view = 'home';
 let reviewFilter = 'all';
 let timerContext = null;
 let selectedPart = 'F';
+let selectedCourse = 'Math 3';
 
 // Each in-site screen and question page gets a browser history entry.
 // Saved answers and the original exam data remain in localStorage.
-const NAV_MARKER = 'normal-one-math3-navigation-v1';
+const NAV_MARKER = 'normal-one-all-courses-navigation-v1';
 function navSnapshot() {
-  return {site:NAV_MARKER, view, selectedPart, exam:currentExam,
+  return {site:NAV_MARKER, view, selectedPart, selectedCourse, exam:currentExam,
     atIndex, reviewFilter};
 }
 function updateBackButton() {
@@ -73,7 +76,8 @@ function restoreRoute(state) {
   closeTimerSettings();
   clearInterval(timerInterval);
   selectedPart=PARTS.some(p=>p.id===state.selectedPart)?state.selectedPart:'F';
-  reviewFilter=['all','correct','wrong','empty'].includes(state.reviewFilter)?state.reviewFilter:'all';
+  selectedCourse=COURSES.some(c=>c.id===state.selectedCourse)?state.selectedCourse:'Math 3';
+  reviewFilter=['all','correct','wrong','empty','manual'].includes(state.reviewFilter)?state.reviewFilter:'all';
   const e=EXAMS.find(ex=>ex.id===state.exam);
   if(!e || (state.view!=='exam' && state.view!=='results')) {
     home(); updateBackButton(); return;
@@ -100,7 +104,7 @@ function read(id) { try { return JSON.parse(localStorage.getItem(ATTEMPT_KEY + i
 function store() { if (attempt) { try { localStorage.setItem(ATTEMPT_KEY + attempt.exam, JSON.stringify(attempt)); } catch (e) { console.warn(e); } } }
 function shuffle(seed,n) { let x=seed>>>0; function rand(){x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296;} const a=Array.from({length:n},(_,i)=>i); for(let i=n-1;i>0;i--){let j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
 function hash(s) { let h=2166136261; for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);} return h>>>0; }
-function examQ(exam) { const e=EXAMS.find(x=>x.id===exam); return e?.part ? Q.filter(q=>q.exam===e.paperId && q.part===e.part) : Q.filter(q=>q.exam===exam); }
+function examQ(exam) { const e=EXAMS.find(x=>x.id===exam); return e?.part ? Q.filter(q=>q.exam===e.paperId && q.part===e.part) : Q.filter(q=>q.exam===(e?.paperId || exam)); }
 function fmtTime(ms) { const secs=Math.max(0,Math.ceil(ms/1000)); return [Math.floor(secs/3600),Math.floor(secs%3600/60),secs%60].map(n=>String(n).padStart(2,'0')).join(':'); }
 function getMarked(q) { return attempt.answers[q.id] ?? null; }
 function attach(selector,handler) { document.querySelectorAll(selector).forEach(el=>el.addEventListener('click',handler)); }
@@ -131,31 +135,41 @@ function toggleTheme(){
 
 function home() {
   view='home'; clearInterval(timerInterval); currentExam=null; attempt=null;
-  const part=PARTS.find(p=>p.id===selectedPart)||PARTS[0];
-  const papers=EXAMS.filter(ex=>ex.partId===part.id);
-  const byPart=Object.fromEntries(PARTS.map(p=>[p.id,p.id==='F'?Q.length:Q.filter(q=>q.part===p.part).length]));
+  const isMath=selectedCourse==='Math 3';
+  const p=PARTS.find(x=>x.id===selectedPart)||PARTS[2];
+  const papers=EXAMS.filter(ex=>ex.course===selectedCourse && (!isMath || ex.partId===selectedPart));
+  const courseQ=Q.filter(q=>isMath ? BASE_EXAMS.some(ex=>ex.id===q.exam):q.course===selectedCourse);
   root.innerHTML=`
-  <div class="eyebrow">NORMAL ONE / MATHEMATICS III</div>
-  <section class="hero"><div><h1>Practice each part. <em>Master every paper.</em></h1><p>Select Differential, Several Variables, or All Exams. Each of the nine original PDFs has its own exam entry, saved answers, adjustable timer and score.</p></div><div class="hero-mark">∂ ∭</div></section>
-  <div class="section-title"><h2>Choose your exam section</h2><span>Two focused parts + all original exam files</span></div>
-  <div class="part-switch" role="group" aria-label="Choose Math 3 exam section">${PARTS.map(p=>`<button type="button" class="part-card ${p.theme} ${p.id===selectedPart?'chosen':''}" data-part="${p.id}" aria-pressed="${p.id===selectedPart}"><span class="part-num">${p.id==='F'?'ALL ORIGINAL PDFS':'PART '+p.number}</span><span class="part-main"><b class="part-icon">${p.icon}</b><strong>${esc(p.label)}</strong></span><span class="part-details">${esc(p.summary)}</span><span class="part-footer"><span>${byPart[p.id]} questions in ${EXAMS.filter(ex=>ex.partId===p.id).length} exam files</span><span>${p.id===selectedPart?'✓ Selected':'Select →'}</span></span></button>`).join('')}</div>
-  <div class="section-title"><div><div class="eyebrow part-selected-label">${part.id==='F'?'ORIGINAL PDF ARCHIVE':'PART '+part.number}</div><h2>${esc(part.label)} · ${part.id==='F'?'Original PDF exams':'Exam papers'}</h2></div><span>${byPart[part.id]} questions total · ${papers.length} papers</span></div>
-  <div class="exam-grid">${papers.map(ex=>{const n=examQ(ex.id).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${ex.symbol}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(' · '+(part.id==='F'?'All Questions':part.short),''))}</h3><p class="exam-desc">${esc(ex.desc)}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> ${part.id==='F'?'digital questions':esc(part.short)+' questions'}</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${ex.id}">${saved?.submitted?'View results →':isActive(saved)?'Resume →':'Set up exam →'}</button></div></article>`}).join('')}</div>
-  <div class="info-grid"><div class="info-card"><h3>Flexible exam practice</h3><p>Choose either subject on its own, or take all available questions from any PDF. Set a custom timer or no time limit, select questions per page, copy questions, and review your score after submitting.</p></div><div class="info-card"><h3>Every PDF as a separate exam</h3><p>${Q.length} digital question entries from all ${BASE_EXAMS.length} PDF files: ${byPart.D} Differential and ${byPart.S} Several entries, including repeated mathematical problems that appear in different models. Answer explanations are shown after submission.</p></div></div>`;
+  <div class="eyebrow">NORMAL ONE / UNIVERSITY EXAM STUDIO</div>
+  <section class="hero"><div><h1>All your courses. <em>One exam studio.</em></h1><p>One lightweight website with six courses, digital questions, adjustable timers and saved attempts. Every exam is grouped by course — no separate websites or folders.</p></div><div class="hero-mark">N<span style="color:var(--violet)">.</span></div></section>
+  <div class="section-title"><h2>Select a course</h2><span>6 courses · ${EXAMS.filter(e=>e.course!=='Math 3'||e.partId==='F').length} papers</span></div>
+  <div class="course-picker">${COURSES.map(c=>{const n=EXAMS.filter(e=>e.course===c.id && (c.id!=='Math 3'||e.partId==='F')).length;const ct=Q.filter(q=>c.id==='Math 3'?BASE_EXAMS.some(e=>e.id===q.exam):q.course===c.id).length;return `<button class="course-tile ${selectedCourse===c.id?'selected':''}" data-course="${esc(c.id)}" aria-pressed="${selectedCourse===c.id}"><span class="course-ico">${c.icon}</span><span><strong>${esc(c.id)}</strong><small>${n} exams · ${ct} questions</small></span><span class="course-arrow">${selectedCourse===c.id?'✓':'›'}</span></button>`;}).join('')}</div>
+  ${isMath?`<div class="section-title"><h2>Math 3 exam sections</h2><span>Choose a part or show each complete paper</span></div><div class="exam-tabs">${PARTS.map(x=>`<button data-part="${x.id}" class="exam-tab ${selectedPart===x.id?'active':''}">${x.id==='F'?'All exams':esc(x.label)}</button>`).join('')}</div>`:''}
+  <div class="section-title course-section-title"><div><div class="eyebrow">${isMath&&selectedPart!=='F'?'FOCUSED PRACTICE':'EXAM COLLECTION'}</div><h2>${esc(selectedCourse)} ${isMath&&selectedPart!=='F'?'· '+esc(p.short):''}</h2></div><span>${papers.length} papers · ${courseQ.length} question entries</span></div>
+  <div class="search-row"><input type="search" id="searchExams" placeholder="Search exam name, department, year…" aria-label="Search exams" autocomplete="off"><span id="resultCount">${papers.length} exams</span></div>
+  <div id="examList" class="exam-grid"></div>
+  <div class="info-grid"><div class="info-card"><h3>Practice your way</h3><p>Change the timer, select how many questions are on each page, copy question text and use the back button. Saved answers remain on this browser.</p></div><div class="info-card"><h3>Answer integrity</h3><p>Only questions with checked answer keys count toward the automatic score. Written answers, unclear scans and incomplete diagrams stay available for practice but are excluded from grading until verified.</p></div></div>`;
+  function drawCards(query='') {
+    const shown=papers.filter(e=>(e.name+' '+e.tag).toLowerCase().includes(query.trim().toLowerCase()));
+    $('#resultCount').textContent=shown.length+' exams';
+    $('#examList').innerHTML=shown.map(ex=>{const qs=examQ(ex.id),n=qs.length,verified=qs.filter(q=>Number.isInteger(q.answer)).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${esc(ex.symbol||'•')}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(/ · (All Questions|Differential|Several)$/, ''))}</h3><p class="exam-desc">${n ? `${verified} checked answer${verified===1?'':'s'} · ${n-verified} practice-only question${n-verified===1?'':'s'}`:'No reliable text could be extracted from this paper.'}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> digital questions</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${esc(ex.id)}" ${n?'':'disabled'}>${saved?.submitted?'View results →':isActive(saved)?'Resume →':'Start exam →'}</button></div></article>`}).join('')||'<p class="empty-state">No matching exams.</p>';
+    attach('[data-start]',e=>{const id=e.currentTarget.dataset.start,saved=read(id);if(saved?.submitted){attempt=saved;currentExam=id;renderResult();saveRoute();}else if(isActive(saved))resume(id,saved);else openTimerSettings(id,'new');});
+  }
+  drawCards();$('#searchExams').oninput=e=>drawCards(e.target.value);
+  attach('[data-course]',e=>{const c=e.currentTarget.dataset.course;if(selectedCourse!==c){selectedCourse=c;selectedPart='F';home();saveRoute();}});
   attach('[data-part]',e=>{if(selectedPart!==e.currentTarget.dataset.part){selectedPart=e.currentTarget.dataset.part;home();saveRoute();}});
-  attach('[data-start]',e=>{const id=e.currentTarget.dataset.start,saved=read(id);if(saved?.submitted){attempt=saved;currentExam=id;selectedPart=EXAMS.find(ex=>ex.id===id)?.partId||selectedPart;renderResult();saveRoute();}else if(isActive(saved))resume(id,saved);else openTimerSettings(id,'new');});
 }
 
 // New attempts start with a configurable timer, and existing attempts retain their deadline.
 function createAttempt(exam,durationMs) {
   clearInterval(timerInterval);
-  const stamp=Date.now(),order=examQ(exam).map(q=>q.id),perms=Object.fromEntries(order.map(id=>[id,shuffle(hash(id+'_'+stamp),4)]));
+  const stamp=Date.now(),order=examQ(exam).map(q=>q.id),perms=Object.fromEntries(order.map(id=>[id,shuffle(hash(id+'_'+stamp),Q_BY_ID.get(id)?.choices?.length || 0)]));
   attempt={exam,createdAt:stamp,deadline:durationMs==null?null:stamp+durationMs,durationMs,submitted:null,answers:{},order,perms,pageSize:initialPageSize(order.length)};
-  currentExam=exam; selectedPart=EXAMS.find(e=>e.id===exam)?.partId||selectedPart; atIndex=0; reviewFilter='all'; store();
+  currentExam=exam; selectedPart=EXAMS.find(e=>e.id===exam)?.partId||selectedPart; selectedCourse=EXAMS.find(e=>e.id===exam)?.course||selectedCourse; atIndex=0; reviewFilter='all'; store();
   enterExam();
 }
 function resume(exam,saved) {
-  clearInterval(timerInterval); attempt=saved; currentExam=exam; selectedPart=EXAMS.find(e=>e.id===exam)?.partId||selectedPart; atIndex=0; reviewFilter='all';
+  clearInterval(timerInterval); attempt=saved; currentExam=exam; selectedPart=EXAMS.find(e=>e.id===exam)?.partId||selectedPart; selectedCourse=EXAMS.find(e=>e.id===exam)?.course||selectedCourse; atIndex=0; reviewFilter='all';
   if(!attempt.pageSize) attempt.pageSize=initialPageSize(attempt.order.length);
   enterExam();
 }
@@ -220,7 +234,7 @@ function saveTimerSettings() {
 }
 
 function getPageInfo() {
-  const questions=attempt.order.map(id=>Q.find(q=>q.id===id)).filter(Boolean);
+  const questions=attempt.order.map(id=>Q_BY_ID.get(id)).filter(Boolean);
   const size=Math.min(questions.length,Math.max(1,Number(attempt.pageSize)||1));
   const page=Math.floor(atIndex/size);
   const first=page*size, last=Math.min(first+size,questions.length);
@@ -231,27 +245,36 @@ function pagerHTML(p,kind) {
 }
 function updateCounters() {
   if(!attempt || view!=='exam') return;
-  const questions=attempt.order.map(id=>Q.find(q=>q.id===id)).filter(Boolean), answered=questions.filter(q=>getMarked(q)!==null).length;
+  const questions=attempt.order.map(id=>Q_BY_ID.get(id)).filter(Boolean), answered=questions.filter(q=>getMarked(q)!==null).length;
   if($('#answeredCounter')) $('#answeredCounter').textContent=`${answered} / ${questions.length} answered`;
   if($('#progressBar')) $('#progressBar').style.width=`${100*answered/questions.length}%`;
   document.querySelectorAll('[data-nav]').forEach(button=>{const q=questions[+button.dataset.nav];button.classList.toggle('answered',getMarked(q)!==null);});
 }
 
 function buildQuestion(q,i) {
-  const chosen=getMarked(q),perm=attempt.perms[q.id]||[0,1,2,3];
+  const chosen=getMarked(q),perm=attempt.perms[q.id]||q.choices?.map((_,i)=>i)||[];
   const card=document.createElement('article'); card.className='question-card'; card.id='question-'+i;
-  card.innerHTML=`<div class="q-meta"><div class="question-index">QUESTION ${String(i+1).padStart(2,'0')} / ${attempt.order.length}</div><div class="q-meta-right"><span class="topic-label">${esc(q.group)}</span><button class="btn outline copy-button" type="button" aria-label="Copy question ${i+1} and choices">⧉ Copy question</button></div></div><div class="question-text"></div><div class="option-set"></div><div class="q-bottom"><button class="btn outline clear-button" type="button">Clear choice</button><span class="tip mini-tip">Choose one answer (A–D)</span></div>`;
+  const graded=Number.isInteger(q.answer),hasOptions=Array.isArray(q.choices)&&q.choices.length>=2;
+  card.innerHTML=`<div class="q-meta"><div class="question-index">QUESTION ${String(i+1).padStart(2,'0')} / ${attempt.order.length}</div><div class="q-meta-right"><span class="topic-label">${esc(q.group||'Practice')}</span><button class="btn outline copy-button" type="button">⧉ Copy question</button></div></div><div class="question-text"></div>${q.figureSvg?'<div class="figure-digital"></div>':''}${q.requiresFigure&&!q.figureSvg?'<div class="figure-warning">This question refers to a diagram that could not be reconstructed reliably. It is not automatically graded.</div>':''}<div class="option-set"></div><div class="q-bottom"><button class="btn outline clear-button" type="button">Clear answer</button><span class="tip mini-tip">${graded?'Checked answer key':hasOptions?'Practice only · key requires verification':'Write your answer · manual review'}</span></div>`;
   setMath(card.querySelector('.question-text'),q.question);
+  if(q.figureSvg) card.querySelector('.figure-digital').innerHTML=q.figureSvg;
   const choices=card.querySelector('.option-set');
-  perm.forEach((originalIndex,screenIndex)=>{
-    const bt=document.createElement('button');bt.className='option'+(chosen===originalIndex?' selected':'');bt.type='button';bt.dataset.choice=originalIndex;
-    bt.setAttribute('aria-pressed',chosen===originalIndex?'true':'false');
-    const letter=document.createElement('span');letter.className='letter';letter.textContent='ABCD'[screenIndex];
-    const body=document.createElement('span');setMath(body,q.choices[originalIndex]);bt.append(letter,body);
-    bt.addEventListener('click',()=>{attempt.answers[q.id]=originalIndex;store();refreshChoice(choices,originalIndex);updateCounters();});
-    choices.append(bt);
-  });
-  card.querySelector('.clear-button').onclick=()=>{delete attempt.answers[q.id];store();refreshChoice(choices,null);updateCounters();};
+  if(hasOptions){
+    perm.forEach((originalIndex,screenIndex)=>{
+      const bt=document.createElement('button');bt.className='option'+(chosen===originalIndex?' selected':'');bt.type='button';bt.dataset.choice=originalIndex;
+      bt.setAttribute('aria-pressed',chosen===originalIndex?'true':'false');
+      const letter=document.createElement('span');letter.className='letter';letter.textContent='ABCDEFGHIJKLMNOPQRSTUVWXYZ'[screenIndex]||'-';
+      const body=document.createElement('span');setMath(body,q.choices[originalIndex]);bt.append(letter,body);
+      bt.addEventListener('click',()=>{attempt.answers[q.id]=originalIndex;store();refreshChoice(choices,originalIndex);updateCounters();});
+      choices.append(bt);
+    });
+    card.querySelector('.clear-button').onclick=()=>{delete attempt.answers[q.id];store();refreshChoice(choices,null);updateCounters();};
+  } else {
+    const field=document.createElement('textarea');field.className='written-answer';field.rows=4;field.placeholder='Type your working or answer here. This item requires manual review.';field.value=chosen||'';
+    field.addEventListener('input',()=>{if(field.value.trim()) attempt.answers[q.id]=field.value;else delete attempt.answers[q.id];store();updateCounters();});
+    choices.append(field);
+    card.querySelector('.clear-button').onclick=()=>{delete attempt.answers[q.id];field.value='';store();updateCounters();};
+  }
   card.querySelector('.copy-button').onclick=e=>copyQuestion(q,i,e.currentTarget);
   return card;
 }
@@ -265,8 +288,8 @@ async function writeClipboard(value) {
   let ok=false;try{ok=document.execCommand('copy');}catch{}field.remove();return ok;
 }
 function questionCopyText(q,i) {
-  const perm=attempt.perms[q.id]||[0,1,2,3];
-  return `Question ${i+1} — ${q.group}\n${q.question}\n\n${perm.map((originalIndex,screenIndex)=>`${'ABCD'[screenIndex]}. ${q.choices[originalIndex]}`).join('\n')}`;
+  const perm=attempt.perms[q.id]||q.choices?.map((_,i)=>i)||[];
+  return `Question ${i+1} — ${q.group}\n${q.question}\n\n${perm.map((originalIndex,screenIndex)=>`${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[screenIndex]}. ${q.choices[originalIndex]}`).join('\n')}`;
 }
 async function copyQuestion(q,i,button) {
   const ok=await writeClipboard(questionCopyText(q,i));
@@ -282,7 +305,7 @@ function renderExam() {
   const answered=p.questions.filter(q=>getMarked(q)!==null).length;
   root.innerHTML=`
     <div class="exam-banner"><div class="crumb"><button id="backHome">← Dashboard</button> / ${esc(e.name)}</div><div class="timer-controls"><button id="editTimer" class="btn outline edit-timer" title="Change the remaining time">⚙ Change timer</button><div class="timer" id="timerBox"><div><span class="timer-label">${attempt.deadline==null?'PRACTICE MODE':'TIME LEFT'}</span><span id="clock">${attempt.deadline==null?'UNTIMED':fmtTime(attempt.deadline-Date.now())}</span></div><span>◷</span></div></div></div>
-    <div class="exam-head"><div><div class="eyebrow">${e.partId==='D'?'PART 01 / DIFFERENTIAL EQUATIONS':e.partId==='S'?'PART 02 / SEVERAL VARIABLES':'ORIGINAL PDF EXAM / ALL INCLUDED QUESTIONS'}</div><h1>${esc(e.name)}</h1><p>Choose your answers, copy a question, or change your page layout. Your score stays hidden until submission.</p></div><div class="small-tag" id="answeredCounter">${answered} / ${p.questions.length} answered</div></div>
+    <div class="exam-head"><div><div class="eyebrow">${esc(e.course||'Math 3').toUpperCase()} / ${e.partId==='D'?'DIFFERENTIAL EQUATIONS':e.partId==='S'?'SEVERAL VARIABLES':'COMPLETE EXAM'}</div><h1>${esc(e.name)}</h1><p>Choose your answers, copy a question, or change your page layout. Checked questions are graded after submission; others need manual review.</p></div><div class="small-tag" id="answeredCounter">${answered} / ${p.questions.length} answered</div></div>
     <div class="progress-outer"><div class="progress-inner" id="progressBar" style="width:${100*answered/p.questions.length}%"></div></div>
     <div class="question-toolbar"><div class="page-size-group"><label for="perPage">Questions per page</label><input id="perPage" type="number" min="1" max="${p.questions.length}" step="1" value="${p.size}" inputmode="numeric" aria-label="Questions per page"><button class="btn outline" id="showAll" type="button">Show all</button></div><span class="toolbar-note">Choose any number from 1 to ${p.questions.length}.</span></div>
     <div class="exam-layout"><div class="questions-area">${pagerHTML(p,'top')}<div id="questionStack" class="question-stack"></div>${pagerHTML(p,'bottom')}</div><aside class="palette"><h3>Question navigator</h3><p>Jump to any question or page</p><div class="palette-grid">${p.questions.map((q,i)=>`<button data-nav="${i}" title="Question ${i+1}" class="palette-num ${getMarked(q)!==null?'answered':''} ${i>=p.first&&i<p.last?'in-page':''} ${i===atIndex?'active':''}">${i+1}</button>`).join('')}</div><div class="legend"><span><b class="l-green"></b> Answered</span><span><b></b> Empty</span><span><b class="l-violet"></b> Current page</span></div><button id="submitExam" class="btn primary submit-btn">Submit exam →</button><p class="tip">Selections are saved locally. Countdown continues if you leave the tab. A no-limit practice session stays open until you submit.</p></aside></div>`;
@@ -306,31 +329,38 @@ function showDialog(title,txt,yes,label) {
 }
 function askSubmit() {
   const all=attempt.order.length,got=Object.keys(attempt.answers).length,missing=all-got;
-  showDialog('Submit your exam?',missing?`You answered ${got} of ${all} questions. ${missing} are unanswered and will be marked incorrect. Submission ends this attempt.`:`All ${all} questions are answered. Your score and explanations will now become visible.`,()=>submit(false),'Submit & reveal score');
+  showDialog('Submit your exam?',missing?`You answered ${got} of ${all} questions. ${missing} are unanswered. Only questions with verified keys are automatically graded.`:`All ${all} questions are answered. Your score and explanations will now become visible.`,()=>submit(false),'Submit & reveal score');
 }
 function submit(auto) {
   if(!attempt || attempt.submitted) return;
   attempt.submitted={at:Date.now(),auto:!!auto};store();clearInterval(timerInterval);renderResult();saveRoute();
 }
 function renderResult() {
-  if(!attempt) return;view='results';clearInterval(timerInterval);
-  const qs=attempt.order.map(id=>Q.find(q=>q.id===id)).filter(Boolean),total=qs.length;
-  const correct=qs.filter(q=>getMarked(q)===q.answer).length,blank=qs.filter(q=>getMarked(q)===null).length,wrong=total-correct-blank,pct=Math.round(correct/total*100);
+  if(!attempt) return; view='results'; clearInterval(timerInterval);
+  const qs=attempt.order.map(id=>Q_BY_ID.get(id)).filter(Boolean), graded=qs.filter(q=>Number.isInteger(q.answer));
+  const correct=graded.filter(q=>getMarked(q)===q.answer).length;
+  const blank=graded.filter(q=>getMarked(q)===null).length;
+  const wrong=graded.length-correct-blank, pending=qs.length-graded.length;
+  const pct=graded.length?Math.round(correct/graded.length*100):0;
   const e=EXAMS.find(x=>x.id===attempt.exam),elapsed=Math.max(0,attempt.submitted.at-attempt.createdAt);
-  root.innerHTML=`<div class="exam-banner"><div class="crumb"><button id="backHome">← Dashboard</button> / Exam results</div><span class="small-tag">Completed in ${fmtTime(elapsed)}</span></div><div class="eyebrow">YOUR ${e.partId==='D'?'DIFFERENTIAL':e.partId==='S'?'SEVERAL':'ORIGINAL-PDF'} EXAM REPORT</div><div class="score-hero"><div class="score-ring" style="--p:${pct}%"><div class="score-number">${pct}%<small>FINAL SCORE</small></div></div><div class="result-info"><h1>${esc(e.name)}</h1><p>${attempt.submitted.auto?'Time expired — the exam was submitted automatically.':'You submitted your exam.'} The grading key is separate from handwritten answer markings in the original files.</p><div class="stat-row"><div class="stat good"><b>${correct}</b>Correct</div><div class="stat bad"><b>${wrong}</b>Wrong</div><div class="stat"><b>${blank}</b>Unanswered</div><div class="stat"><b>${total}</b>Total</div></div></div></div><div class="result-actions"><button class="btn secondary" id="backDash">← Dashboard</button><button class="btn primary" id="tryAgain">Start fresh attempt ↻</button></div><div class="section-title"><h2>Answer review</h2><span>Every answer includes its reasoning</span></div><div class="filterrow">${[['all','All'],['correct','Correct'],['wrong','Wrong'],['empty','Unanswered']].map(([v,label])=>`<button class="filter ${reviewFilter===v?'active':''}" data-filter="${v}">${label}</button>`).join('')}</div><div id="reviewGrid" class="review-grid"></div>`;
+  root.innerHTML=`<div class="exam-banner"><div class="crumb"><button id="backHome">← Dashboard</button> / Exam results</div><span class="small-tag">Completed in ${fmtTime(elapsed)}</span></div><div class="eyebrow">${esc(e.course||'Math 3').toUpperCase()} / EXAM REPORT</div><div class="score-hero"><div class="score-ring" style="--p:${pct}%"><div class="score-number">${graded.length?pct+'%':'—'}<small>${graded.length?'CHECKED SCORE':'PRACTICE ONLY'}</small></div></div><div class="result-info"><h1>${esc(e.name)}</h1><p>${graded.length?`Score based on ${graded.length} checked question${graded.length===1?'':'s'} only.`:'No answer keys have been verified for this paper, so no numerical score is shown.'} ${pending?`${pending} items await manual review.`:''}</p><div class="stat-row"><div class="stat good"><b>${correct}</b>Correct</div><div class="stat bad"><b>${wrong}</b>Wrong</div><div class="stat"><b>${blank}</b>Unanswered (graded)</div><div class="stat"><b>${pending}</b>Manual review</div></div></div></div><div class="result-actions"><button class="btn secondary" id="backDash">← Dashboard</button><button class="btn primary" id="tryAgain">Start fresh attempt ↻</button></div><div class="section-title"><h2>Answer review</h2><span>Verified answers are marked; others are ungraded</span></div><div class="filterrow">${[['all','All'],['correct','Correct'],['wrong','Wrong'],['empty','Unanswered'],['manual','Manual review']].map(([v,label])=>`<button class="filter ${reviewFilter===v?'active':''}" data-filter="${v}">${label}</button>`).join('')}</div><div id="reviewGrid" class="review-grid"></div>`;
   $('#backHome').onclick=$('#backDash').onclick=goHome;
   $('#tryAgain').onclick=()=>showDialog('Start a new attempt?','Your previous result for this paper will be replaced, and you can set a new timer.',()=>openTimerSettings(currentExam,'new'),'Choose timer');
   attach('[data-filter]',ev=>{reviewFilter=ev.currentTarget.dataset.filter;renderResult();saveRoute(true);});
   const holder=$('#reviewGrid');
   qs.forEach((q,i)=>{
-    const ans=getMarked(q),status=ans===null?'empty':ans===q.answer?'correct':'wrong';if(reviewFilter!=='all'&&status!==reviewFilter)return;
+    const ans=getMarked(q),isGraded=Number.isInteger(q.answer);
+    const status=!isGraded?'manual':ans===null?'empty':ans===q.answer?'correct':'wrong';
+    if(reviewFilter!=='all'&&status!==reviewFilter)return;
     const card=document.createElement('article');card.className='review';
-    const top=document.createElement('div');top.className='review-top';top.innerHTML=`<span class="question-index">QUESTION ${String(i+1).padStart(2,'0')}</span><span class="status ${status}">${status==='correct'?'✓ CORRECT':status==='wrong'?'✕ WRONG':'– UNANSWERED'}</span>`;
+    const top=document.createElement('div');top.className='review-top';top.innerHTML=`<span class="question-index">QUESTION ${String(i+1).padStart(2,'0')}</span><span class="status ${status}">${status==='correct'?'✓ CORRECT':status==='wrong'?'✕ WRONG':status==='manual'?'◷ NEEDS REVIEW':'– UNANSWERED'}</span>`;
     const stem=document.createElement('div');stem.className='review-q';setMath(stem,q.question);
     const copy=document.createElement('button');copy.className='btn outline copy-button review-copy';copy.textContent='⧉ Copy question';copy.onclick=()=>copyQuestion(q,i,copy);
-    const options=document.createElement('div');options.className='review-choices';const perm=attempt.perms[q.id]||[0,1,2,3];
-    perm.forEach((index,oi)=>{const d=document.createElement('div');d.className='review-choice'+(index===q.answer?' right':'')+(index===ans&&ans!==q.answer?' wrong':'');const l=document.createElement('b');l.textContent='ABCD'[oi]+'.';const t=document.createElement('span');setMath(t,q.choices[index]);const mark=document.createElement('span');mark.style.marginLeft='auto';mark.textContent=index===q.answer?'✓':index===ans?'✕':'';d.append(l,t,mark);options.append(d);});
-    const why=document.createElement('div');why.className='review-explanation';const label=document.createElement('b');label.textContent='WHY THIS IS CORRECT  ';const desc=document.createElement('span');setMath(desc,q.explanation);why.append(label,desc);
+    const options=document.createElement('div');options.className='review-choices';const perm=attempt.perms[q.id]||q.choices?.map((_,i)=>i)||[];
+    if(q.figureSvg){const fig=document.createElement('div');fig.className='figure-digital';fig.innerHTML=q.figureSvg;options.append(fig);}
+    if(q.choices?.length>=2){perm.forEach((index,oi)=>{const d=document.createElement('div');d.className='review-choice'+(isGraded&&index===q.answer?' right':'')+(isGraded&&index===ans&&ans!==q.answer?' wrong':'');const l=document.createElement('b');l.textContent='ABCDEFGHIJKLMNOPQRSTUVWXYZ'[oi]+'.';const t=document.createElement('span');setMath(t,q.choices[index]);const mark=document.createElement('span');mark.style.marginLeft='auto';mark.textContent=isGraded&&index===q.answer?'✓':isGraded&&index===ans?'✕':index===ans?'●':'';d.append(l,t,mark);options.append(d);});}
+    else {const own=document.createElement('p');own.className='written-review';own.textContent='Your answer: '+(ans||'Not answered');options.append(own);}
+    const why=document.createElement('div');why.className='review-explanation';const label=document.createElement('b');label.textContent=isGraded?'EXPLANATION  ':'REVIEW STATUS  ';const desc=document.createElement('span');setMath(desc,isGraded?(q.explanation||'Answer independently checked.'):q.reviewNote||'No verified answer key is available for this digital question. It is excluded from the automatic score.');why.append(label,desc);
     card.append(top,copy,stem,options,why);holder.append(card);
   });
   if(!holder.children.length) holder.innerHTML='<p style="color:var(--muted)">No questions in this filter.</p>';
